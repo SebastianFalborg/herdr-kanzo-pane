@@ -147,15 +147,16 @@ export default class Kanzo extends View {
       .child(Input.new(this.input).h(30).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_color(t.foreground).text_size(12))
       .when(this.error, (el) => el.child(div().text_size(11).text_color(t.dim).child("ssh error: " + this.error)))
       .when(this.writeError, (el) => el.child(div().text_size(11).text_color(t.accent).child("write error: " + this.writeError)))
-      .child(sectionHead(`THIS BOARD — ${primary ?? "?"} (${prim.length})`))
-      .children(STATUS_ORDER.filter((s) => primGroups[s]?.length).map((s) =>
-        v_flex().gap(6)
-          .child(div().pl(6).pb(1).text_size(11).text_color(t.dim).child(s.toUpperCase() + " (" + primGroups[s].length + ")"))
-          .children(primGroups[s].map(card))))
-      .children(Object.keys(otherProjects).sort().map((p) =>
-        v_flex().gap(6)
-          .child(sectionHead(`board ${p} (${otherProjects[p].length})`))
-          .children(otherProjects[p].map(card))))
+      .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().gap(6)
+        .child(sectionHead(`THIS BOARD — ${primary ?? "?"} (${prim.length})`))
+        .children(STATUS_ORDER.filter((s) => primGroups[s]?.length).map((s) =>
+          v_flex().gap(6)
+            .child(div().pl(6).pb(1).text_size(11).text_color(t.dim).child(s.toUpperCase() + " (" + primGroups[s].length + ")"))
+            .children(primGroups[s].map(card))))
+        .children(Object.keys(otherProjects).sort().map((p) =>
+          v_flex().gap(6)
+            .child(sectionHead(`board ${p} (${otherProjects[p].length})`))
+            .children(otherProjects[p].map(card)))))
       .child(div().pt(8).text_size(11).text_color(t.dim)
         .child("> = touched by a vibe session (120 min) · refresh 30 s · " + (this.data.board ?? BOARD_URL)));
   }
