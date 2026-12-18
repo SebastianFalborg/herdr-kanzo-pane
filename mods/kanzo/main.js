@@ -10,6 +10,8 @@
 //        (https://kanban.falborgbraun.dk/mcp, streamable-http, session per call)
 // Actions per card: open in browser (xdg-open), spawn a Vibe agent tab on the
 //        card (herdr-app do tab.new --argv vibe --task ...), move to next status.
+// Project colors: the watcher sends board-exact hex per card (palette + slug hash,
+// same algorithm as the kanzo SPA); status chips use the board's STATUS_COLORS.
 // Cards show a one-line description snippet (TL;DR) from the watcher JSON;
 // write failures surface as "write error:" under the header (never swallowed).
 import { View, div } from "gpui-kit";
@@ -114,19 +116,21 @@ export default class Kanzo extends View {
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((e, cx) => action(e, cx)).child(label);
 
-    const statusColor = { todo: t.dim, doing: t.accent, review: t.muted, done: t.dim };
+    // Board-exact status colors (STATUS_COLORS in the kanzo SPA, indexed by status step)
+    const STATUS_HEX = { todo: "#8a8a83", doing: "#3b82f6", review: "#e8a317", done: "#2f9e44" };
+    const statusColor = (s) => STATUS_HEX[s] ?? "#8a8a83";
 
     // One card per task: boxed, fixed top line (marker/ref/status/age/buttons
     // right-aligned), title wraps underneath so buttons are never pushed out.
     const card = (c) =>
       v_flex().id("kc-" + c.ref).w_full().p(8).gap(4).rounded(8)
-        .border_1().border_color(t.border).bg(t.raised)
+        .border_1().border_color(c.color ?? t.border).bg(t.raised)
         .child(h_flex().items_center().gap(6)
           .child(div().min_w(14).flex_none().text_color(c.touched ? t.accent : t.dim).child(c.touched ? ">" : ""))
-          .child(div().min_w(92).flex_none().text_color(t.muted).text_size(12).child(c.ref))
+          .child(div().min_w(92).flex_none().text_color(c.color ?? t.muted).text_size(12).child(c.ref))
           .child(h_flex().h(18).px(6).items_center().rounded(4).bg(t.background)
             .border_1().border_color(t.border).text_size(10.5)
-            .text_color(statusColor[c.status] ?? t.muted).child(c.status))
+            .text_color(statusColor(c.status)).child(c.status))
           .child(div().min_w(36).flex_none().text_color(t.dim).text_size(11).child(c.ago))
           .child(div().flex_1())
           .child(btn("open-" + c.ref, "open", () => this.openUrl(c)))
@@ -135,8 +139,11 @@ export default class Kanzo extends View {
         .child(div().text_color(t.foreground).text_size(12).child(c.title))
         .when(c.snippet, (el) => el.child(div().text_color(t.muted).text_size(11).child(c.snippet)));
 
-    const sectionHead = (text) =>
-      div().pt(10).pb(3).text_size(11).text_color(t.dim).child(text);
+    // Board separation header: colored bar + larger project-colored text (board-exact color)
+    const boardHead = (first, label) =>
+      h_flex().items_center().gap(6).pt(12).pb(4)
+        .child(div().w(4).h(16).flex_none().rounded(2).bg(first.color ?? t.dim))
+        .child(div().text_size(13).text_color(first.color ?? t.foreground).child(label));
 
     const c = this.data.counts;
     return v_flex().size_full().bg(t.surface).p(10).gap(6).text_size(13)
@@ -148,14 +155,14 @@ export default class Kanzo extends View {
       .when(this.error, (el) => el.child(div().text_size(11).text_color(t.dim).child("ssh error: " + this.error)))
       .when(this.writeError, (el) => el.child(div().text_size(11).text_color(t.accent).child("write error: " + this.writeError)))
       .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().gap(6)
-        .child(sectionHead(`THIS BOARD — ${primary ?? "?"} (${prim.length})`))
+        .child(prim.length ? boardHead(prim[0], `THIS BOARD — ${prim[0].project_name ?? primary} · ${prim.length}`) : div())
         .children(STATUS_ORDER.filter((s) => primGroups[s]?.length).map((s) =>
           v_flex().gap(6)
-            .child(div().pl(6).pb(1).text_size(11).text_color(t.dim).child(s.toUpperCase() + " (" + primGroups[s].length + ")"))
+            .child(div().pl(6).pb(1).text_size(11).text_color(statusColor(s)).child(s.toUpperCase() + " (" + primGroups[s].length + ")"))
             .children(primGroups[s].map(card))))
         .children(Object.keys(otherProjects).sort().map((p) =>
           v_flex().gap(6)
-            .child(sectionHead(`board ${p} (${otherProjects[p].length})`))
+            .child(boardHead(otherProjects[p][0], `${otherProjects[p][0].project_name ?? p} · ${otherProjects[p].length}`))
             .children(otherProjects[p].map(card)))))
       .child(div().pt(8).text_size(11).text_color(t.dim)
         .child("> = touched by a vibe session (120 min) · refresh 30 s · " + (this.data.board ?? BOARD_URL)));

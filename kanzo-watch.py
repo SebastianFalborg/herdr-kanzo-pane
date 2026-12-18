@@ -26,7 +26,7 @@ LIMIT = 30
 WIDTH = 100
 
 QUERY = """
-SELECT t.id, p.slug, t.title, t.description, t.status, t.updated_at,
+SELECT t.id, p.slug, p.name, p.color, t.title, t.description, t.status, t.updated_at,
        (SELECT MAX(c.created_at) FROM comments c
          WHERE c.task_id = t.id AND c.author LIKE 'vibe%') AS last_vibe_comment,
        (SELECT c.author FROM comments c WHERE c.task_id = t.id
@@ -67,6 +67,28 @@ def snippet_of(desc):
     return ""
 
 
+# Board-exact project colors: same algorithm as the kanzo SPA's projectColorName
+# (extracted from the kanzo binary): a DB color name wins if set, else a deterministic
+# slug hash into the palette (gray excluded). Dict order matters for the hash.
+PROJECT_COLORS = {
+    "gray": "#8e8e93", "red": "#ef4444", "orange": "#f97316", "yellow": "#eab308",
+    "green": "#22c55e", "teal": "#14b8a6", "blue": "#3b82f6", "purple": "#a855f7",
+    "pink": "#ec4899",
+}
+_HASH_NAMES = [n for n in PROJECT_COLORS if n != "gray"]
+
+
+def project_color_hex(slug, db_color):
+    if db_color and db_color in PROJECT_COLORS:
+        name = db_color
+    else:
+        h = 0
+        for ch in slug:
+            h = (h * 31 + ord(ch)) % 997
+        name = _HASH_NAMES[h % len(_HASH_NAMES)]
+    return PROJECT_COLORS[name]
+
+
 def snapshot(limit=LIMIT):
     db = sqlite3.connect(DB, uri=True)
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=RECENT_MIN)
@@ -81,13 +103,15 @@ def snapshot_json():
     cards = []
     counts = {}
     newest_vibe = None  # (created_at, slug) of the most recent vibe comment
-    for tid, slug, title, desc, status, updated, last_vibe, last_author in rows:
+    for tid, slug, pname, pcolor, title, desc, status, updated, last_vibe, last_author in rows:
         counts[status] = counts.get(status, 0) + 1
         if last_vibe and (newest_vibe is None or last_vibe > newest_vibe[0]):
             newest_vibe = (last_vibe, slug)
         cards.append({
             "ref": f"{slug}#{tid}",
             "project": slug,
+            "project_name": pname or slug,
+            "color": project_color_hex(slug, pcolor),
             "url": f"{BOARD}/#{slug}/{tid}",
             "title": title.replace("\n", " ")[:160],
             "snippet": snippet_of(desc),
@@ -109,7 +133,7 @@ def render():
     lines.append(f"KANZO board — {BOARD}   (refresh {REFRESH_S}s, Ctrl+C to stop)")
     lines.append(f"'>' = touched by this agent in the last {RECENT_MIN} min")
     lines.append("")
-    for tid, slug, title, _desc, status, updated, last_vibe, _last_author in rows:
+    for tid, slug, _pname, _pcolor, title, _desc, status, updated, last_vibe, _last_author in rows:
         mark = ">" if last_vibe and last_vibe >= cutoff else " "
         ref = f"{slug}#{tid}"
         title = title.replace("\n", " ")
