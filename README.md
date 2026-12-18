@@ -38,3 +38,4 @@ Board URL shown in cards: `https://kanban.falborgbraun.dk/#<project>/<id>` (tail
 - `gpui-kit.d.ts` inside each mod dir is a snapshot of herdr-app's own type definitions, copied for editor support; herdr-app uses its own at runtime.
 - The pane marks cards with `>` when this agent (`vibe%` comment author) touched them in the last 120 min, and puts the "primary" board (newest vibe comment) first.
 - Public repo on purpose: no secrets in here — only hostnames and code. Board data never leaves your tailnet/ssh.
+- Cards show a one-line description snippet (the card's TL;DR line, from the watcher's `snippet` field); status-write failures surface as `write error:` under the pane header instead of being swallowed.

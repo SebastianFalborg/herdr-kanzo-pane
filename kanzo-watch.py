@@ -26,7 +26,7 @@ LIMIT = 30
 WIDTH = 100
 
 QUERY = """
-SELECT t.id, p.slug, t.title, t.status, t.updated_at,
+SELECT t.id, p.slug, t.title, t.description, t.status, t.updated_at,
        (SELECT MAX(c.created_at) FROM comments c
          WHERE c.task_id = t.id AND c.author LIKE 'vibe%') AS last_vibe_comment,
        (SELECT c.author FROM comments c WHERE c.task_id = t.id
@@ -53,6 +53,20 @@ def ago(iso):
     return f"{s // 86400}d"
 
 
+def snippet_of(desc):
+    """One-line summary for the pane: the TL;DR line, else the first text line."""
+    if not desc:
+        return ""
+    lines = [ln.strip() for ln in desc.splitlines()]
+    for i, ln in enumerate(lines):
+        if ln.lower().startswith("## tl;dr") and i + 1 < len(lines):
+            return lines[i + 1][:140]
+    for ln in lines:
+        if ln and not ln.startswith("#"):
+            return ln[:140]
+    return ""
+
+
 def snapshot(limit=LIMIT):
     db = sqlite3.connect(DB, uri=True)
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=RECENT_MIN)
@@ -67,7 +81,7 @@ def snapshot_json():
     cards = []
     counts = {}
     newest_vibe = None  # (created_at, slug) of the most recent vibe comment
-    for tid, slug, title, status, updated, last_vibe, last_author in rows:
+    for tid, slug, title, desc, status, updated, last_vibe, last_author in rows:
         counts[status] = counts.get(status, 0) + 1
         if last_vibe and (newest_vibe is None or last_vibe > newest_vibe[0]):
             newest_vibe = (last_vibe, slug)
@@ -76,6 +90,7 @@ def snapshot_json():
             "project": slug,
             "url": f"{BOARD}/#{slug}/{tid}",
             "title": title.replace("\n", " ")[:160],
+            "snippet": snippet_of(desc),
             "status": status,
             "ago": ago(updated),
             "touched": bool(last_vibe and last_vibe >= cutoff),
@@ -94,7 +109,7 @@ def render():
     lines.append(f"KANZO board — {BOARD}   (refresh {REFRESH_S}s, Ctrl+C to stop)")
     lines.append(f"'>' = touched by this agent in the last {RECENT_MIN} min")
     lines.append("")
-    for tid, slug, title, status, updated, last_vibe, _last_author in rows:
+    for tid, slug, title, _desc, status, updated, last_vibe, _last_author in rows:
         mark = ">" if last_vibe and last_vibe >= cutoff else " "
         ref = f"{slug}#{tid}"
         title = title.replace("\n", " ")

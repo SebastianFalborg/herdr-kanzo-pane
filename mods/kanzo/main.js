@@ -10,6 +10,8 @@
 //        (https://kanban.falborgbraun.dk/mcp, streamable-http, session per call)
 // Actions per card: open in browser (xdg-open), spawn a Vibe agent tab on the
 //        card (herdr-app do tab.new --argv vibe --task ...), move to next status.
+// Cards show a one-line description snippet (TL;DR) from the watcher JSON;
+// write failures surface as "write error:" under the header (never swallowed).
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, theme } from "herdr";
@@ -46,6 +48,7 @@ export default class Kanzo extends View {
   init(_props, cx) {
     this.data = { counts: {}, cards: [], primary: null };
     this.error = null;
+    this.writeError = null;
     this.filter = "";
     this.refreshedAt = "";
     this.input = InputState.new({ value: "", placeholder: "Filter title or #id" });
@@ -69,9 +72,19 @@ export default class Kanzo extends View {
   }
 
   setStatus(cx, card, status) {
+    this.writeError = null;
     cx.spawn(async (cx) => {
-      try { await exec("bash", ["-c", setStatusScript(card.ref, status)]); } catch {}
+      try {
+        const r = await exec("bash", ["-c", setStatusScript(card.ref, status)]);
+        const out = (r.stdout || "").trim();
+        if (!out.includes('"isError":false')) {
+          this.writeError = card.ref + " -> " + status + " failed: " + (out.slice(0, 160) || "no MCP confirmation");
+        }
+      } catch (e) {
+        this.writeError = card.ref + " -> " + status + " failed: " + String((e && e.message) || e).slice(0, 160);
+      }
       this.refresh(cx);
+      cx.notify();
     });
   }
 
@@ -99,7 +112,7 @@ export default class Kanzo extends View {
       h_flex().id(id).h(22).px(8).items_center().rounded(6).text_size(11)
         .bg(t.background).border_1().border_color(t.border).text_color(t.muted).cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(action).child(label);
+        .on_click((e, cx) => action(e, cx)).child(label);
 
     const statusColor = { todo: t.dim, doing: t.accent, review: t.muted, done: t.dim };
 
@@ -118,8 +131,9 @@ export default class Kanzo extends View {
           .child(div().flex_1())
           .child(btn("open-" + c.ref, "open", () => this.openUrl(c)))
           .child(btn("play-" + c.ref, "▶", () => this.spawnAgent(c)))
-          .child(btn("st-" + c.ref, "→ " + (NEXT[c.status] ?? "doing"), () => this.setStatus(cx, c, NEXT[c.status] ?? "doing"))))
-        .child(div().text_color(t.foreground).text_size(12).child(c.title));
+          .child(btn("st-" + c.ref, "→ " + (NEXT[c.status] ?? "doing"), (_e, cx) => this.setStatus(cx, c, NEXT[c.status] ?? "doing"))))
+        .child(div().text_color(t.foreground).text_size(12).child(c.title))
+        .when(c.snippet, (el) => el.child(div().text_color(t.muted).text_size(11).child(c.snippet)));
 
     const sectionHead = (text) =>
       div().pt(10).pb(3).text_size(11).text_color(t.dim).child(text);
@@ -132,6 +146,7 @@ export default class Kanzo extends View {
         .child(div().text_size(11).text_color(t.dim).child(this.refreshedAt)))
       .child(Input.new(this.input).h(30).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_color(t.foreground).text_size(12))
       .when(this.error, (el) => el.child(div().text_size(11).text_color(t.dim).child("ssh error: " + this.error)))
+      .when(this.writeError, (el) => el.child(div().text_size(11).text_color(t.accent).child("write error: " + this.writeError)))
       .child(sectionHead(`THIS BOARD — ${primary ?? "?"} (${prim.length})`))
       .children(STATUS_ORDER.filter((s) => primGroups[s]?.length).map((s) =>
         v_flex().gap(6)
